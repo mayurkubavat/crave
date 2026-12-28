@@ -56,7 +56,11 @@ target_include_directories(crave2uvm INTERFACE
     $<INSTALL_INTERFACE:include/crave2uvm>
 )
 add_library(crave2uvm::crave2uvm ALIAS crave2uvm)
-target_link_libraries(crave2uvm INTERFACE crave::crave)
+if(TARGET crave::crave_systemc)
+    target_link_libraries(crave2uvm INTERFACE crave::crave_systemc)
+else()
+    target_link_libraries(crave2uvm INTERFACE crave::crave)
+endif()
 
 include(GNUInstallDirs)
 install(TARGETS crave2uvm EXPORT crave2uvm-targets

@@ -136,7 +136,7 @@ class crv_sequence_item : public crv_object {
    */
   crv_sequence_item(crv_sequence_item const& other);
   crv_sequence_item& operator=(crv_sequence_item const& other);
-  ~crv_sequence_item();
+  ~crv_sequence_item() override;
 
   std::string obj_kind() const override final;
 

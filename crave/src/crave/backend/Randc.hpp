@@ -148,4 +148,34 @@ void restore_randc_state(int id, bool active, RandcState const& state);
  */
 void reset_randc_state(int id);
 
+/**
+ * \brief RAII helper that enables randc for a variable ID and releases its global
+ *        RandcState automatically on destruction.
+ */
+class ScopedRandcGuard {
+ public:
+  explicit ScopedRandcGuard(int id) : id_(id), active_(true) { set_randc(id_, true); }
+  ~ScopedRandcGuard() { release(); }
+
+  ScopedRandcGuard(ScopedRandcGuard const&) = delete;
+  ScopedRandcGuard& operator=(ScopedRandcGuard const&) = delete;
+
+  ScopedRandcGuard(ScopedRandcGuard&& other) noexcept : id_(other.id_), active_(other.active_) {
+    other.active_ = false;
+  }
+
+  void release() {
+    if (active_) {
+      set_randc(id_, false);
+      active_ = false;
+    }
+  }
+
+  int id() const { return id_; }
+
+ private:
+  int id_;
+  bool active_;
+};
+
 }  // namespace crave

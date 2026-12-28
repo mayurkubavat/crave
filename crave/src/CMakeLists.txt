@@ -74,9 +74,31 @@ if (CRAVE_ENABLE_EXPERIMENTAL)
   )
 endif (CRAVE_ENABLE_EXPERIMENTAL)
 
-add_library (${PROJECT_NAME}
-  ${CRAVE_LIB_SRC}
-)
+option(CRAVE_BUILD_SHARED "Build CRAVE as a shared library" ON)
+option(CRAVE_SANITIZE_ADDRESS "Build CRAVE with AddressSanitizer instrumentation" OFF)
+
+if(CRAVE_BUILD_SHARED)
+  add_library(${PROJECT_NAME} SHARED ${CRAVE_LIB_SRC})
+  if(NOT MSVC)
+    target_compile_options(${PROJECT_NAME} PRIVATE -fvisibility-inlines-hidden)
+  endif()
+  if(APPLE)
+    set_target_properties(${PROJECT_NAME} PROPERTIES
+      INSTALL_NAME_DIR "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}"
+    )
+  elseif(UNIX)
+    set_target_properties(${PROJECT_NAME} PROPERTIES
+      INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}"
+    )
+  endif()
+else()
+  add_library(${PROJECT_NAME} STATIC ${CRAVE_LIB_SRC})
+endif()
+
+if(CRAVE_SANITIZE_ADDRESS AND NOT MSVC)
+  target_compile_options(${PROJECT_NAME} PUBLIC -fsanitize=address -fno-omit-frame-pointer)
+  target_link_options(${PROJECT_NAME} PUBLIC -fsanitize=address)
+endif()
 
 add_library(crave::crave ALIAS ${PROJECT_NAME})
 
@@ -118,11 +140,8 @@ if(metaSMT_USE_CUDD)
   target_compile_definitions(${PROJECT_NAME} PRIVATE -DmetaSMT_USE_CUDD)
 endif()
 
-target_link_libraries(${PROJECT_NAME} PUBLIC metaSMT::metaSMT Boost::filesystem)
-if(WITH_SYSTEMC)
-  target_link_libraries (${PROJECT_NAME} PUBLIC SystemC::systemc Threads::Threads)
-  target_compile_definitions(${PROJECT_NAME} PRIVATE -DWITH_SYSTEMC)
-endif()
+find_package(Threads REQUIRED)
+target_link_libraries(${PROJECT_NAME} PUBLIC metaSMT::metaSMT Boost::filesystem Threads::Threads)
 
 target_include_directories(${PROJECT_NAME} PUBLIC 
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
@@ -144,6 +163,26 @@ install(EXPORT crave-targets
     NAMESPACE crave::
     DESTINATION ${CRAVE_CMAKE_CONFIG_DIR}
 )
+
+if(WITH_SYSTEMC)
+  add_library(${PROJECT_NAME}_systemc STATIC lib/RandomSeedManagerSystemC.cpp)
+  add_library(crave::crave_systemc ALIAS ${PROJECT_NAME}_systemc)
+  target_link_libraries(${PROJECT_NAME}_systemc PUBLIC ${PROJECT_NAME} SystemC::systemc Threads::Threads)
+  if(APPLE)
+    target_link_options(${PROJECT_NAME}_systemc INTERFACE "LINKER:-u,_crave_systemc_link_anchor")
+  elseif(UNIX)
+    target_link_options(${PROJECT_NAME}_systemc INTERFACE "LINKER:-u,crave_systemc_link_anchor")
+  endif()
+  install(TARGETS ${PROJECT_NAME}_systemc EXPORT crave-systemc-targets
+      RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+      LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+      ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  )
+  install(EXPORT crave-systemc-targets
+      NAMESPACE crave::
+      DESTINATION ${CRAVE_CMAKE_CONFIG_DIR}
+  )
+endif()
 
 write_basic_package_version_file(
     ${CMAKE_CURRENT_BINARY_DIR}/crave-config-version.cmake

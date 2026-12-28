@@ -150,6 +150,26 @@ struct Generator {
   }
 
   /**
+   * \brief Adds a pre-built runtime IR constraint node directly (non-Proto API).
+   */
+  ConstraintPtr addNodeConstraint(std::string const& name, NodePtr expr, bool soft = false, bool cover = false) {
+    FixWidthVisitor fwv;
+    NodePtr fixed(fwv.fixWidth(*expr));
+    return constr_mng_.makeConstraint(name, new_constraint_id(), fixed, &ctx_, soft, cover);
+  }
+
+  ConstraintPtr addNodeConstraint(NodePtr expr, bool soft = false, bool cover = false) {
+    int id = new_constraint_id();
+    FixWidthVisitor fwv;
+    NodePtr fixed(fwv.fixWidth(*expr));
+    return constr_mng_.makeConstraint("constraint_" + std::to_string(id), id, fixed, &ctx_, soft, cover);
+  }
+
+  Context& context() { return ctx_; }
+
+  bool read(int id, std::string& bits) const { return var_gen_->read(id, bits); }
+
+  /**
    * \brief Makes a variable a cyclic random variable, as randc in SystemVerilog.
    *
    * As in IEEE 1800-2017 18.4.2, the variable takes all values, which satisfy the constraints, in a random order

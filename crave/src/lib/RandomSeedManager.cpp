@@ -25,7 +25,16 @@
 //****************************************************************************************
 
 #include "../crave/RandomSeedManager.hpp"
+#include <atomic>
 #include <functional>
+
+namespace {
+std::atomic<RandomSeedManager::ProcessNameProvider> g_process_name_provider{nullptr};
+}  // namespace
+
+void RandomSeedManager::set_process_name_provider(ProcessNameProvider fn) {
+  g_process_name_provider.store(fn, std::memory_order_release);
+}
 
 std::recursive_mutex& RandomSeedManager::mutex() {
   static std::recursive_mutex* rng_mutex = new std::recursive_mutex();
@@ -50,28 +59,21 @@ unsigned int RandomSeedManager::get_seed() {
   return seed_;
 }
 
-#ifdef WITH_SYSTEMC
-#include <systemc>
 std::mt19937* RandomSeedManager::get() {
-	std::lock_guard<std::recursive_mutex> lock(mutex());
-	static std::hash<std::string> string_hash;
-	auto process = sc_core::sc_get_current_process_handle();
-	if (!process.valid())
-		return &default_rng_;
-	if (randomMap_.count(process.name())) {  // constains
-		return randomMap_.at(process.name());
-	}
-	std::mt19937* rnd = new std::mt19937(
-			seed_ + 19937 * string_hash(process.name()));
-	randomMap_.insert(std::make_pair(process.name(), rnd));
-	return rnd;
+  ProcessNameProvider fn = g_process_name_provider.load(std::memory_order_acquire);
+  if (!fn) return &default_rng_;
+  const char* pname = fn();
+  if (!pname || !*pname) return &default_rng_;
+  std::lock_guard<std::recursive_mutex> lock(mutex());
+  static std::hash<std::string> string_hash;
+  auto it = randomMap_.find(pname);
+  if (it != randomMap_.end()) {
+    return it->second;
+  }
+  std::mt19937* rnd = new std::mt19937(seed_ + 19937 * string_hash(pname));
+  randomMap_.insert(std::make_pair(std::string(pname), rnd));
+  return rnd;
 }
-
-#else
-
-std::mt19937* RandomSeedManager::get() { return &default_rng_; }
-
-#endif
 
 namespace crave {
 namespace {

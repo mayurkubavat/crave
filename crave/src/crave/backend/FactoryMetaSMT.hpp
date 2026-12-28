@@ -27,6 +27,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <string>
 #include "../ir/visitor/metaSMTNodeVisitor.hpp"
 
@@ -46,11 +47,23 @@ enum SolverTypes {
 struct FactoryMetaSMT {
   static void setSolverType(std::string const&);
   /**
-    * creates a new metaSMTVisitor with a specified backend or if unspecified,
-    * metaSMTNodeVisitor::solver_type. Caller is responsible for deleting the
-    * visitor.
+    * creates a new metaSMTVisitor using the thread-local override (if active)
+    * or the configured process-wide solver_type_. Caller is responsible for
+    * deleting the visitor.
     **/
-  static metaSMTVisitor* getNewInstance(SolverTypes type = solver_type_);
+  static metaSMTVisitor* getNewInstance();
+
+  /**
+    * creates a new metaSMTVisitor with a specified backend. Caller is
+    * responsible for deleting the visitor.
+    **/
+  static metaSMTVisitor* getNewInstance(SolverTypes type);
+
+  /**
+    * gets/sets the optional thread-local solver backend override (UNDEFINED_SOLVER clears it).
+    **/
+  static SolverTypes threadSolverType();
+  static void setThreadSolverType(SolverTypes type);
 
   /**
     * returns true if CRAVE has been built with support for the given backend.
@@ -70,7 +83,21 @@ struct FactoryMetaSMT {
     **/
   static metaSMTVisitor* getNewBddSampler(unsigned max_nodes);
 
-  static SolverTypes solver_type_;
+  static std::atomic<SolverTypes> solver_type_;
+};
+
+class ScopedSolverBackendGuard {
+ public:
+  explicit ScopedSolverBackendGuard(SolverTypes type) : prev_(FactoryMetaSMT::threadSolverType()) {
+    FactoryMetaSMT::setThreadSolverType(type);
+  }
+  ~ScopedSolverBackendGuard() { FactoryMetaSMT::setThreadSolverType(prev_); }
+
+  ScopedSolverBackendGuard(ScopedSolverBackendGuard const&) = delete;
+  ScopedSolverBackendGuard& operator=(ScopedSolverBackendGuard const&) = delete;
+
+ private:
+  SolverTypes prev_;
 };
 
 // FactorySolver is specialized for the available backends in the source files

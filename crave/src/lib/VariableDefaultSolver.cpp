@@ -466,7 +466,7 @@ bool VariableDefaultSolver::solveWith(std::vector<NodePtr> const& assumptions, R
     if (randc.count(id)) continue;
     if (ordered_vars_.count(id) && !unordered_vars_.count(id)) continue;
     std::string str;
-    CHECK(entry.second->sample(&str));  // otherwise, contradiction must have been found!
+    CRAVE_CHECK(entry.second->sample(&str));  // otherwise, contradiction must have been found!
     NodePtr var = var_ctn_.variables[id];
     NodePtr value(new Constant(sampleConstant(static_cast<VariableExpr const&>(*var), str)));
     NodePtr eq(new EqualOpr(var, value));

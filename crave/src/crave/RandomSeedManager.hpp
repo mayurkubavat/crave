@@ -40,6 +40,9 @@ class RandomSeedManager {
   unsigned int charToUIntSeed(const char* name);
   static std::recursive_mutex& mutex();
 
+  using ProcessNameProvider = const char* (*)();
+  static void set_process_name_provider(ProcessNameProvider fn);
+
   bool operator==(const RandomSeedManager& rhs) const {
     bool equal = true;
     equal &= (this->randomMap_ == rhs.randomMap_);

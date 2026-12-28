@@ -99,7 +99,7 @@ class crv_object {
   /**
    * \brief Destructor.
    */
-  ~crv_object();
+  virtual ~crv_object();
 
   /**
    * \brief Return the type of the object as a string.

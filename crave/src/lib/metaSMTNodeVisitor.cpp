@@ -134,6 +134,27 @@ class CUDD_Sampler : public CUDD_Solver {
   unsigned max_nodes_;
 };
 thread_local unsigned CUDD_Sampler::max_nodes = ~0u;
+
+inline std::recursive_mutex& cuddMutex() {
+  static std::recursive_mutex* m = new std::recursive_mutex();
+  return *m;
+}
+
+template <>
+struct SolverMutexTraits<metaSMT::DirectSolver_Context<metaSMT::BitBlast<crave::CUDD_Solver> > > {
+  struct Guard {
+    std::lock_guard<std::recursive_mutex> lock;
+    Guard() : lock(cuddMutex()) {}
+  };
+};
+
+template <>
+struct SolverMutexTraits<metaSMT::DirectSolver_Context<metaSMT::BitBlast<crave::CUDD_Sampler> > > {
+  struct Guard {
+    std::lock_guard<std::recursive_mutex> lock;
+    Guard() : lock(cuddMutex()) {}
+  };
+};
 }
 DEFINE_SOLVER(crave::CUDD, metaSMT::BitBlast<crave::CUDD_Solver>);
 #endif
@@ -147,26 +168,31 @@ std::recursive_mutex& factoryMutex() {
   static std::recursive_mutex* m = new std::recursive_mutex();
   return *m;
 }
+thread_local SolverTypes tls_solver_type = UNDEFINED_SOLVER;
 }  // namespace
 
-SolverTypes FactoryMetaSMT::solver_type_ = UNDEFINED_SOLVER;  // default solver
+std::atomic<SolverTypes> FactoryMetaSMT::solver_type_{UNDEFINED_SOLVER};  // default solver
+
+SolverTypes FactoryMetaSMT::threadSolverType() { return tls_solver_type; }
+
+void FactoryMetaSMT::setThreadSolverType(SolverTypes type) { tls_solver_type = type; }
 
 void FactoryMetaSMT::setSolverType(std::string const& type) {
   std::lock_guard<std::recursive_mutex> lock(factoryMutex());
   if (type == "Boolector")
-    solver_type_ = BOOLECTOR;
+    solver_type_.store(BOOLECTOR, std::memory_order_release);
   else if (type == "CVC4")
-    solver_type_ = CVC4;
+    solver_type_.store(CVC4, std::memory_order_release);
   else if (type == "STP")
-    solver_type_ = STP;
+    solver_type_.store(STP, std::memory_order_release);
   else if (type == "SWORD")
-    solver_type_ = SWORD;
+    solver_type_.store(SWORD, std::memory_order_release);
   else if (type == "Yices2")
-    solver_type_ = YICES2;
-  else if (type == "Z3")
-    solver_type_ = Z3;
-  else if (type == "Cudd")
-    solver_type_ = CUDD;
+    solver_type_.store(YICES2, std::memory_order_release);
+  else if (type == "Z3" || type == "z3")
+    solver_type_.store(Z3, std::memory_order_release);
+  else if (type == "Cudd" || type == "CUDD" || type == "cudd")
+    solver_type_.store(CUDD, std::memory_order_release);
 }
 
 bool FactoryMetaSMT::isDefined(SolverTypes type) {
@@ -202,19 +228,27 @@ metaSMTVisitor* FactoryMetaSMT::getNewBddSampler(unsigned max_nodes) {
 
 #define TRY_GET_SOLVER(solver)                                                        \
   if (!FactorySolver<solver>::isDefined()) {                                          \
-    solver_type_ = UNDEFINED_SOLVER;                                                  \
+    solver_type_.store(UNDEFINED_SOLVER, std::memory_order_release);                  \
     LOG(INFO) << #solver << " has not been defined, another solver will be selected"; \
-    return getNewInstance();                                                          \
+    return getNewInstance(UNDEFINED_SOLVER);                                          \
   } else {                                                                            \
     return FactorySolver<solver>::getNewInstance();                                   \
   }
 
 #define TRY_GET_SOLVER_WHEN_UNDEFINED(solver)                   \
   if (FactorySolver<solver>::isDefined()) {                     \
-    solver_type_ = solver;                                      \
+    solver_type_.store(solver, std::memory_order_release);      \
     LOG(INFO) << #solver << " has been automatically selected"; \
-    return getNewInstance();                                    \
+    return FactorySolver<solver>::getNewInstance();             \
   }
+
+metaSMTVisitor* FactoryMetaSMT::getNewInstance() {
+  if (tls_solver_type != UNDEFINED_SOLVER) {
+    return getNewInstance(tls_solver_type);
+  }
+  std::lock_guard<std::recursive_mutex> lock(factoryMutex());
+  return getNewInstance(solver_type_.load(std::memory_order_acquire));
+}
 
 metaSMTVisitor* FactoryMetaSMT::getNewInstance(SolverTypes type) {
   std::lock_guard<std::recursive_mutex> lock(factoryMutex());
@@ -246,8 +280,10 @@ metaSMTVisitor* FactoryMetaSMT::getNewInstance(SolverTypes type) {
 }
 
 SolverTypes FactoryMetaSMT::effectiveSolverType() {
+  if (tls_solver_type != UNDEFINED_SOLVER && isDefined(tls_solver_type)) return tls_solver_type;
   std::lock_guard<std::recursive_mutex> lock(factoryMutex());
-  if (solver_type_ != UNDEFINED_SOLVER && isDefined(solver_type_)) return solver_type_;
+  SolverTypes cur = solver_type_.load(std::memory_order_acquire);
+  if (cur != UNDEFINED_SOLVER && isDefined(cur)) return cur;
   SolverTypes const candidates[] = {BOOLECTOR, SWORD, STP, YICES2, Z3, CVC4, CUDD};
   for (SolverTypes s : candidates) {
     if (isDefined(s)) return s;

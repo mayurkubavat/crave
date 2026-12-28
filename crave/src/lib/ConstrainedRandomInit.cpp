@@ -93,7 +93,7 @@ void init(std::string const& cfg_file) {
 }
 
 #ifndef CRAVE_HAVE_GLOG
-int logging_severity;
+std::atomic<int> logging_severity{WARNING};
 #endif
 
 }  // namespace crave

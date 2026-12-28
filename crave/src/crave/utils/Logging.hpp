@@ -33,6 +33,7 @@
 
 #else
 
+#include <atomic>
 #include <iostream>
 #include <mutex>
 #include <sstream>
@@ -47,7 +48,7 @@ enum severity_e {
   FATAL = 3
 };
 
-extern int logging_severity;
+extern std::atomic<int> logging_severity;
 
 namespace detail {
 inline std::mutex& log_mutex() {
@@ -77,10 +78,12 @@ struct LogMessageVoidify {
 }  // namespace detail
 }
 
+#define CRAVE_CHECK(condition) if (!(condition)) throw std::runtime_error("check failed: " #condition)
+
 #ifndef CRAVE_DISABLE_CONVENIENCE_MACROS
 
 #define LogStream(severity) \
-  ((severity) < crave::logging_severity) \
+  ((severity) < crave::logging_severity.load(std::memory_order_relaxed)) \
       ? (void)0 \
       : crave::detail::LogMessageVoidify() & crave::detail::LogMessage().stream()
 #define LOG(severity) \
@@ -88,7 +91,9 @@ struct LogMessageVoidify {
       ? throw std::runtime_error("Execution terminated by LOG(FATAL), log message is lost") \
       : LogStream(severity)
 
-#define CHECK(condition) if (!(condition)) throw std::runtime_error("check failed: " #condition)
+#ifdef CRAVE_ENABLE_LEGACY_CHECK_MACRO
+#define CHECK(condition) CRAVE_CHECK(condition)
+#endif
 
 #endif
 
