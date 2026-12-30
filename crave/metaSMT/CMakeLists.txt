@@ -42,17 +42,20 @@ include(CTest)
 
 set(CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake/Modules )
 
-set(Boost_NO_BOOST_CMAKE true)
-set(Boost_NO_SYSTEM_PATHS true)
 if(NOT TARGET Boost::system OR NOT TARGET Boost::filesystem)
-  message(FATAL_ERROR "Boost targets are missing. Ensure crave_find_or_fetch_boost() ran before configuring metaSMT.")
+  message(FATAL_ERROR "Boost targets are missing. Ensure Boost::filesystem and Boost::system are available before configuring metaSMT.")
 endif()
 
 # From v1.57.0 Boost.Any does not require RTTI
 if(NOT Boost_VERSION)
   set(Boost_VERSION 0)
 endif()
-if (Boost_VERSION VERSION_LESS 105700)
+if(Boost_VERSION MATCHES "^[0-9]+\\.[0-9]+")
+  set(_metasmt_boost_min_rtti_free "1.57.0")
+else()
+  set(_metasmt_boost_min_rtti_free 105700)
+endif()
+if (Boost_VERSION VERSION_LESS ${_metasmt_boost_min_rtti_free})
   message( STATUS "metaSMT requires RTTI" )
   set(metaSMT_REQUIRE_RTTI true)
 else()
@@ -62,7 +65,9 @@ endif()
 
 SET_PACKAGE_PROPERTIES(BOOST PROPERTIES DESCRIPTION "Portable C++ libraries" URL "http://www.boost.org/" TYPE REQUIRED PURPOSE "Boost provides free peer-reviewed portable C++ source libraries.")
 
-include_directories(${Boost_INCLUDE_DIRS})
+if(Boost_INCLUDE_DIRS)
+  include_directories(${Boost_INCLUDE_DIRS})
+endif()
 
 list(INSERT CMAKE_PREFIX_PATH 0 "${CMAKE_SOURCE_DIR}/cmake")
 
@@ -73,6 +78,7 @@ list(INSERT CMAKE_PREFIX_PATH 0 "${CMAKE_SOURCE_DIR}/cmake")
 ###
 option(metaSMT_USE_Boolector  "try to use Boolector solver" on)
 option(metaSMT_USE_Z3         "try to use Z3 solver" on)
+option(metaSMT_USE_SYSTEM_Z3  "Use pre-installed Z3 instead of building Z3 4.6.0 from source" off)
 option(metaSMT_USE_STP        "try to use STP solver" on)
 option(metaSMT_USE_CVC4       "try to use CVC4 solver" on)
 option(metaSMT_USE_YICES2     "try to use Yices2 solver" on)

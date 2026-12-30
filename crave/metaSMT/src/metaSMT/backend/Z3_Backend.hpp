@@ -37,10 +37,16 @@
 #include <boost/tuple/tuple_io.hpp>
 #include <boost/multiprecision/cpp_int.hpp>
 #include <cassert>
+#include <cctype>
 #include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <iostream>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace metaSMT {
 
@@ -164,6 +170,15 @@ namespace metaSMT {
         }
         return bin;
       }
+
+      template <typename Ret, typename T>
+      inline bool z3_get_numeral_u64_impl(Ret (*fn)(Z3_context, Z3_ast, T*),
+                                          Z3_context c, Z3_ast r, uint64_t &out) {
+        T tmp = 0;
+        if (!fn(c, r, &tmp)) return false;
+        out = static_cast<uint64_t>(tmp);
+        return true;
+      }
     } // detail
 
     class Z3_Backend {
@@ -223,8 +238,9 @@ namespace metaSMT {
       {}
 
       result_wrapper read_value(result_type const &var) {
-        z3::model model = solver_.get_model();
-        z3::expr r = model.eval(z3::expr(var), /* completion = */true);
+        z3::expr r = model_
+          ? model_->eval(z3::expr(var), /* completion = */true)
+          : solver_.get_model().eval(z3::expr(var), /* completion = */true);
 
         // predicate
         if (r.is_bool()) {
@@ -236,13 +252,9 @@ namespace metaSMT {
 
         assert(r.is_bv());
         unsigned const bv_size = r.get_sort().bv_size();
-#ifdef metaSMT_Z3_ULL_API
-        unsigned long long val = 0;
-#else
         uint64_t val = 0;
-#endif
-        if (Z3_get_numeral_uint64(ctx_, r, &val))
-          return result_wrapper(static_cast<uint64_t>(val), bv_size);
+        if (detail::z3_get_numeral_u64_impl(&Z3_get_numeral_uint64, ctx_, r, val))
+          return result_wrapper(val, bv_size);
 
         std::string str = Z3_ast_to_string(ctx_, r);
         return result_wrapper(detail::bv_literal_to_binary(str, bv_size));
@@ -262,10 +274,13 @@ namespace metaSMT {
       }
 
       bool solve() {
+        model_.reset();
         solver_.push();
         assertion(assumption_);
-        z3::check_result result = solver_.check(ctx_);
-        // std::cerr << result << '\n';
+        z3::check_result result = solver_.check();
+        if (result == z3::sat) {
+          model_.reset(new z3::model(solver_.get_model()));
+        }
         solver_.pop();
         assumption_ = (*this)(predtags::true_tag(), boost::any());
         return (result == z3::sat);
@@ -273,13 +288,13 @@ namespace metaSMT {
 
       result_type operator() (predtags::var_tag const & var, boost::any ) {
         char buf[64];
-        sprintf(buf, "var_%u", var.id);
+        std::snprintf(buf, sizeof(buf), "var_%u", var.id);
         return ctx_.bool_const(buf);
       }
 
       result_type operator() (bvtags::var_tag const & var, boost::any ) {
         char buf[64];
-        sprintf(buf, "var_%u", var.id);
+        std::snprintf(buf, sizeof(buf), "var_%u", var.id);
         return ctx_.bv_const(buf, var.width);
       }
 
@@ -294,7 +309,7 @@ namespace metaSMT {
         z3::sort ty = ctx_.array_sort(index_sort, elem_sort);
 
         char buf[64];
-        sprintf(buf, "var_%u", var.id);
+        std::snprintf(buf, sizeof(buf), "var_%u", var.id);
 
         Z3_symbol s = Z3_mk_string_symbol(ctx_, buf);
         return z3::to_expr(ctx_, Z3_mk_const(ctx_, s, ty));
@@ -306,7 +321,7 @@ namespace metaSMT {
 
         // construct the name of the uninterpreted_function
         char buf[64];
-        sprintf(buf, "function_var_%u", var.id);
+        std::snprintf(buf, sizeof(buf), "function_var_%u", var.id);
 
         Z3_symbol sym = ctx_.str_symbol(buf);
 
@@ -441,7 +456,7 @@ namespace metaSMT {
         std::string bin (hex.size()*4,'\0');
 
         for (unsigned i = 0; i < hex.size(); ++i) {
-          switch ( tolower(hex[i]) ) {
+          switch ( std::tolower(static_cast<unsigned char>(hex[i])) ) {
           case '0':
             bin.replace(4*i,4, "0000");
             break;
@@ -707,6 +722,7 @@ namespace metaSMT {
       z3::context ctx_;
       z3::solver solver_;
       result_type assumption_;
+      std::unique_ptr<z3::model> model_;
     }; // Z3_Backend
   } // solver
 

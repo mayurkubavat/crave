@@ -36,7 +36,7 @@
 #endif
 
 #ifdef __GNUC__
-# if __GNUC__ >= 4 and __GNUC_MINOR__ > 4
+# if __GNUC__ >= 4 && __GNUC_MINOR__ > 4
 // with this definitions gcc 4.4 creates executables with random segfaults
 #define _BACKWARD_BACKWARD_WARNING_H
 #pragma GCC push_options
@@ -48,7 +48,7 @@
 #include <cvc4/cvc4.h>
 
 #ifdef __GNUC__
-# if __GNUC__ >= 4 and __GNUC_MINOR__ > 4
+# if __GNUC__ >= 4 && __GNUC_MINOR__ > 4
 // this makes gcc 4.4 corrupt executables and cause random segfaults
 #pragma GCC pop_options
 #undef _BACKWARD_BACKWARD_WARNING_H

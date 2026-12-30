@@ -41,6 +41,7 @@
 #include "ConstraintType.hpp"
 #include "WeightedRange.hpp"
 #include "../RandomSeedManager.hpp"
+#include "../utils/Int128.hpp"
 
 namespace crave {
 
@@ -70,7 +71,7 @@ struct uint256_t {
 
   static uint256_t zero() { return uint256_t{}; }
   static uint256_t from_u64(uint64_t v) { return uint256_t{{{v, 0, 0, 0}}}; }
-  static uint256_t from_u128(unsigned __int128 v) {
+  static uint256_t from_u128(crave::uint128_t v) {
     return uint256_t{{{static_cast<uint64_t>(v), static_cast<uint64_t>(v >> 64), 0, 0}}};
   }
 
@@ -105,9 +106,9 @@ struct uint256_t {
 
   uint256_t operator+(uint256_t const& o) const {
     uint256_t r;
-    unsigned __int128 carry = 0;
+    crave::uint128_t carry = 0;
     for (std::size_t i = 0; i < 4; ++i) {
-      unsigned __int128 sum = static_cast<unsigned __int128>(w[i]) + o.w[i] + carry;
+      crave::uint128_t sum = static_cast<crave::uint128_t>(w[i]) + o.w[i] + carry;
       r.w[i] = static_cast<uint64_t>(sum);
       carry = sum >> 64;
     }
@@ -118,13 +119,13 @@ struct uint256_t {
     uint256_t r;
     uint64_t borrow = 0;
     for (std::size_t i = 0; i < 4; ++i) {
-      unsigned __int128 lhs = w[i];
-      unsigned __int128 rhs = static_cast<unsigned __int128>(o.w[i]) + borrow;
+      crave::uint128_t lhs = w[i];
+      crave::uint128_t rhs = static_cast<crave::uint128_t>(o.w[i]) + borrow;
       if (lhs >= rhs) {
         r.w[i] = static_cast<uint64_t>(lhs - rhs);
         borrow = 0;
       } else {
-        r.w[i] = static_cast<uint64_t>((static_cast<unsigned __int128>(1) << 64) + lhs - rhs);
+        r.w[i] = static_cast<uint64_t>((static_cast<crave::uint128_t>(1) << 64) + lhs - rhs);
         borrow = 1;
       }
     }
@@ -308,15 +309,15 @@ struct distribution {
  protected:
   void addRange(weighted_range<T> wr) {
     has_items_ = true;
-    __int128 const lv = static_cast<__int128>(distribution_value_type<T>::value(wr.left_));
-    __int128 const rv = static_cast<__int128>(distribution_value_type<T>::value(wr.right_));
+    crave::int128_t const lv = static_cast<crave::int128_t>(distribution_value_type<T>::value(wr.left_));
+    crave::int128_t const rv = static_cast<crave::int128_t>(distribution_value_type<T>::value(wr.right_));
     if (lv > rv || wr.raw_weight_ == 0 || (wr.kind_ == dist_weight_kind::per_range && wr.weight_ == 0)) {
       return;
     }
-    unsigned __int128 const card = static_cast<unsigned __int128>(rv - lv) + 1u;
-    unsigned __int128 const item_w = (wr.kind_ == dist_weight_kind::per_value)
-                                         ? card * static_cast<unsigned __int128>(wr.raw_weight_)
-                                         : static_cast<unsigned __int128>(wr.raw_weight_);
+    crave::uint128_t const card = static_cast<crave::uint128_t>(rv - lv) + 1u;
+    crave::uint128_t const item_w = (wr.kind_ == dist_weight_kind::per_value)
+                                        ? card * static_cast<crave::uint128_t>(wr.raw_weight_)
+                                        : static_cast<crave::uint128_t>(wr.raw_weight_);
     items_.push_back(wr);
     total_weight_ = total_weight_ + detail::uint256_t::from_u128(item_w);
     item_accum_weights_.push_back(total_weight_);
@@ -326,20 +327,21 @@ struct distribution {
   void rebuildRanges() {
     ranges_.clear();
     if (items_.empty()) return;
-    std::vector<std::pair<__int128, __int128> > intervals;
+    std::vector<std::pair<crave::int128_t, crave::int128_t> > intervals;
     intervals.reserve(items_.size());
     for (weighted_range<T> const& it : items_) {
-      intervals.emplace_back(static_cast<__int128>(distribution_value_type<T>::value(it.left_)),
-                             static_cast<__int128>(distribution_value_type<T>::value(it.right_)));
+      intervals.emplace_back(static_cast<crave::int128_t>(distribution_value_type<T>::value(it.left_)),
+                             static_cast<crave::int128_t>(distribution_value_type<T>::value(it.right_)));
     }
     std::sort(intervals.begin(), intervals.end(),
-              [](std::pair<__int128, __int128> const& a, std::pair<__int128, __int128> const& b) {
+              [](std::pair<crave::int128_t, crave::int128_t> const& a,
+                 std::pair<crave::int128_t, crave::int128_t> const& b) {
                 return a.first < b.first || (a.first == b.first && a.second < b.second);
               });
     typedef typename distribution_value_type<T>::type val_t;
-    std::pair<__int128, __int128> cur = intervals[0];
+    std::pair<crave::int128_t, crave::int128_t> cur = intervals[0];
     uint64_t accum = 0;
-    auto push_coalesced = [&](std::pair<__int128, __int128> const& iv) {
+    auto push_coalesced = [&](std::pair<crave::int128_t, crave::int128_t> const& iv) {
       T tl = detail::from_distribution_value<T>(static_cast<val_t>(iv.first));
       T tr = detail::from_distribution_value<T>(static_cast<val_t>(iv.second));
       weighted_range<T> cr(tl, tr, 1, dist_weight_kind::per_value);

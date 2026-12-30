@@ -48,6 +48,7 @@
 
 #include "Object.hpp"
 #include "../../crave/RandomSeedManager.hpp"
+#include "../../crave/utils/Int128.hpp"
 
 namespace crave {
 
@@ -890,25 +891,25 @@ RsProductionImpl<R(Args...)>::choose_rule(RsExecState& exec) {
   if (rules.empty()) return nullptr;
   std::vector<std::uint64_t> weights;
   weights.reserve(rules.size());
-  unsigned __int128 total = 0;
+  crave::uint128_t total = 0;
   for (Rule const& r : rules) {
     std::uint64_t w = r.weight_fn ? r.weight_fn() : 0ULL;
     weights.push_back(w);
-    total += static_cast<unsigned __int128>(w);
+    total += static_cast<crave::uint128_t>(w);
   }
   if (total == 0) return nullptr;
-  unsigned __int128 pick = 0;
-  if (total <= static_cast<unsigned __int128>(std::numeric_limits<std::uint64_t>::max())) {
+  crave::uint128_t pick = 0;
+  if (total <= static_cast<crave::uint128_t>(std::numeric_limits<std::uint64_t>::max())) {
     std::uniform_int_distribution<std::uint64_t> dist(0, static_cast<std::uint64_t>(total) - 1);
-    pick = static_cast<unsigned __int128>(dist(exec.seq->rng()));
+    pick = static_cast<crave::uint128_t>(dist(exec.seq->rng()));
   } else {
-    unsigned __int128 const limit = total - 1;
+    crave::uint128_t const limit = total - 1;
     unsigned bits = 0;
-    for (unsigned __int128 tmp = limit; tmp != 0; tmp >>= 1) ++bits;
-    unsigned __int128 const mask =
-        (bits == 128) ? ~static_cast<unsigned __int128>(0) : ((static_cast<unsigned __int128>(1) << bits) - 1);
+    for (crave::uint128_t tmp = limit; tmp != 0; tmp >>= 1) ++bits;
+    crave::uint128_t const mask =
+        (bits == 128) ? crave::uint128_max() : ((static_cast<crave::uint128_t>(1) << bits) - 1);
     for (;;) {
-      unsigned __int128 cand = 0;
+      crave::uint128_t cand = 0;
       for (unsigned b = 0; b < bits; b += 32) {
         cand = (cand << 32) | static_cast<std::uint32_t>(exec.seq->rng()());
       }
@@ -919,10 +920,10 @@ RsProductionImpl<R(Args...)>::choose_rule(RsExecState& exec) {
       }
     }
   }
-  unsigned __int128 accum = 0;
+  crave::uint128_t accum = 0;
   for (std::size_t i = 0; i < rules.size(); ++i) {
     if (weights[i] == 0ULL) continue;
-    accum += static_cast<unsigned __int128>(weights[i]);
+    accum += static_cast<crave::uint128_t>(weights[i]);
     if (pick < accum) return &rules[i];
   }
   return nullptr;

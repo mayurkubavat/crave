@@ -25,11 +25,10 @@
 //****************************************************************************************
 
 
-#if (_MSC_VER >= 1900)
+#if defined(_MSC_VER) && ((defined(_MSVC_LANG) && _MSVC_LANG >= 201703L) || __cplusplus >= 201703L)
 
-#include <experimental/filesystem> // C++-standard header file name
-#include <filesystem> // Microsoft-specific implementation header file name
-namespace fs = std::experimental::filesystem::v1;
+#include <filesystem>
+namespace fs = std::filesystem;
 
 #else
 

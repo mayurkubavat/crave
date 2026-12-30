@@ -1,0 +1,41 @@
+@PACKAGE_INIT@
+include(CMakeFindDependencyMacro)
+
+if(NOT TARGET z3::z3)
+    if(NOT TARGET z3::libz3)
+        find_package(Z3 CONFIG QUIET CONFIGS Z3Config.cmake
+            HINTS "@_METASMT_SYSTEM_Z3_CONFIG_DIR@"
+        )
+    endif()
+    if(TARGET z3::libz3)
+        add_library(z3::z3 INTERFACE IMPORTED)
+        target_link_libraries(z3::z3 INTERFACE z3::libz3)
+        if(DEFINED Z3_CXX_INCLUDE_DIRS)
+            set(z3_INCLUDE_DIRS "${Z3_CXX_INCLUDE_DIRS}")
+        elseif(DEFINED Z3_C_INCLUDE_DIRS)
+            set(z3_INCLUDE_DIRS "${Z3_C_INCLUDE_DIRS}")
+        endif()
+    else()
+        find_dependency(Threads)
+        find_path(_METASMT_Z3_INCLUDE_DIR NAMES z3++.h
+            HINTS "@_METASMT_SYSTEM_Z3_INCLUDE_DIR@"
+        )
+        find_library(_METASMT_Z3_LIBRARY NAMES z3 libz3
+            HINTS "@_METASMT_SYSTEM_Z3_LIBRARY_DIR@"
+        )
+        if(NOT _METASMT_Z3_INCLUDE_DIR OR NOT _METASMT_Z3_LIBRARY)
+            set(z3_FOUND FALSE)
+            set(z3_NOT_FOUND_MESSAGE "Could not locate system Z3 headers (z3++.h) and library (z3/libz3).")
+            return()
+        endif()
+        add_library(z3::z3 UNKNOWN IMPORTED)
+        set_target_properties(z3::z3 PROPERTIES
+            IMPORTED_LOCATION "${_METASMT_Z3_LIBRARY}"
+            INTERFACE_INCLUDE_DIRECTORIES "${_METASMT_Z3_INCLUDE_DIR}"
+        )
+        set_property(TARGET z3::z3 APPEND PROPERTY INTERFACE_LINK_LIBRARIES Threads::Threads)
+        set(z3_INCLUDE_DIRS "${_METASMT_Z3_INCLUDE_DIR}")
+    endif()
+endif()
+
+set(z3_LIBRARIES z3::z3)

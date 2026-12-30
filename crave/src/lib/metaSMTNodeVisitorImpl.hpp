@@ -43,6 +43,7 @@
 #include "../crave/ir/visitor/metaSMTNodeVisitor.hpp"
 #include "../crave/frontend/AssignResult.hpp"
 #include "../crave/frontend/RandomBase.hpp"
+#include "../crave/utils/Int128.hpp"
 #include "RandomShuffle.hpp"
 
 namespace crave {
@@ -161,10 +162,10 @@ class metaSMTVisitorImpl : public metaSMTVisitor {
   unsigned normalizeBv(stack_entry &se);
   result_type extendToWideSigned(result_type const &bv, unsigned w, bool s, unsigned target_w);
   static unsigned signedWidth(unsigned w, bool s) { return s ? w : w + 1; }
-  static __int128 constantToInt128(Constant const &c);
-  static unsigned unsignedBitsNeeded(unsigned __int128 v);
-  static unsigned signedBitsNeeded(__int128 v);
-  static std::string int128ToBvBin(__int128 v, unsigned width);
+  static crave::int128_t constantToInt128(Constant const &c);
+  static unsigned unsignedBitsNeeded(crave::uint128_t v);
+  static unsigned signedBitsNeeded(crave::int128_t v);
+  static std::string int128ToBvBin(crave::int128_t v, unsigned width);
 
  private:  // data
   static std::unique_ptr<SolverType> createSolver() {
@@ -779,20 +780,23 @@ typename metaSMTVisitorImpl<SolverType>::result_type metaSMTVisitorImpl<SolverTy
 }
 
 template <typename SolverType>
-__int128 metaSMTVisitorImpl<SolverType>::constantToInt128(Constant const &c) {
+crave::int128_t metaSMTVisitorImpl<SolverType>::constantToInt128(Constant const &c) {
   if (c.isBool()) return c.value() ? 1 : 0;
   unsigned w = c.bitsize();
-  unsigned __int128 raw = static_cast<unsigned __int128>(c.value());
-  if (w > 0 && w < 64) raw &= ((static_cast<unsigned __int128>(1) << w) - 1);
+  uint64_t raw = c.value();
+  if (w > 0 && w < 64) raw &= ((uint64_t(1) << w) - 1);
   if (c.sign() && w > 0 && w <= 64) {
-    unsigned __int128 sign_bit = static_cast<unsigned __int128>(1) << (w - 1);
-    if (raw & sign_bit) raw |= (~static_cast<unsigned __int128>(0)) << w;
+    uint64_t sign_bit = uint64_t(1) << (w - 1);
+    if (raw & sign_bit) {
+      if (w < 64) raw |= (~uint64_t(0)) << w;
+      return static_cast<crave::int128_t>(static_cast<int64_t>(raw));
+    }
   }
-  return static_cast<__int128>(raw);
+  return static_cast<crave::int128_t>(raw);
 }
 
 template <typename SolverType>
-unsigned metaSMTVisitorImpl<SolverType>::unsignedBitsNeeded(unsigned __int128 v) {
+unsigned metaSMTVisitorImpl<SolverType>::unsignedBitsNeeded(crave::uint128_t v) {
   unsigned b = 0;
   while (v > 0) {
     v >>= 1;
@@ -802,18 +806,20 @@ unsigned metaSMTVisitorImpl<SolverType>::unsignedBitsNeeded(unsigned __int128 v)
 }
 
 template <typename SolverType>
-unsigned metaSMTVisitorImpl<SolverType>::signedBitsNeeded(__int128 v) {
-  unsigned __int128 mag = v < 0 ? ~static_cast<unsigned __int128>(v) : static_cast<unsigned __int128>(v);
+unsigned metaSMTVisitorImpl<SolverType>::signedBitsNeeded(crave::int128_t v) {
+  crave::uint128_t mag = crave::int128_bitwise_not_mag(v);
   return 1u + unsignedBitsNeeded(mag);
 }
 
 template <typename SolverType>
-std::string metaSMTVisitorImpl<SolverType>::int128ToBvBin(__int128 v, unsigned width) {
-  std::string bits(width, v < 0 ? '1' : '0');
-  unsigned __int128 u = static_cast<unsigned __int128>(v);
+std::string metaSMTVisitorImpl<SolverType>::int128ToBvBin(crave::int128_t v, unsigned width) {
+  bool const neg = (v < 0);
+  std::string bits(width, neg ? '1' : '0');
+  crave::uint128_t u = crave::int128_bitwise_not_mag(v);
   unsigned limit = std::min(width, 128u);
   for (unsigned i = 0; i < limit; ++i) {
-    bits[width - 1 - i] = ((u >> i) & 1) ? '1' : '0';
+    bool const bit = (((u >> i) & 1u) != 0) ^ neg;
+    bits[width - 1 - i] = bit ? '1' : '0';
   }
   return bits;
 }
@@ -858,7 +864,7 @@ void metaSMTVisitorImpl<SolverType>::visitTolPlusPctExpr(TolPlusPctExpr const &t
   Constant const *pct_c = dynamic_cast<Constant const *>(t.c().get());
 
   if (val_c && pct_c) {
-    __int128 const pct_i = constantToInt128(*pct_c);
+    crave::int128_t const pct_i = constantToInt128(*pct_c);
     if (pct_i < 0) {
       exprStack_.push(std::make_pair(evaluate(solver_, preds::False), false));
       return;
@@ -867,7 +873,7 @@ void metaSMTVisitorImpl<SolverType>::visitTolPlusPctExpr(TolPlusPctExpr const &t
     stack_entry e_p;
     pop(e_p);
     unsigned const w_e = normalizeBv(e_p);
-    __int128 const val_i = constantToInt128(*val_c);
+    crave::int128_t const val_i = constantToInt128(*val_c);
     if (pct_i == 0) {
       unsigned const w_wide = std::max(signedWidth(w_e, e_p.second), signedBitsNeeded(val_i));
       result_type e_w = extendToWideSigned(e_p.first, w_e, e_p.second, w_wide);
@@ -875,11 +881,11 @@ void metaSMTVisitorImpl<SolverType>::visitTolPlusPctExpr(TolPlusPctExpr const &t
       exprStack_.push(std::make_pair(evaluate(solver_, preds::equal(e_w, val_bv)), false));
       return;
     }
-    unsigned __int128 const mag =
-        val_i < 0 ? static_cast<unsigned __int128>(-val_i) : static_cast<unsigned __int128>(val_i);
-    __int128 const delta = static_cast<__int128>((mag * static_cast<unsigned __int128>(pct_i)) / 100);
-    __int128 const lo_i = val_i - delta;
-    __int128 const hi_i = val_i + delta;
+    crave::uint128_t const mag =
+        val_i < 0 ? static_cast<crave::uint128_t>(-val_i) : static_cast<crave::uint128_t>(val_i);
+    crave::int128_t const delta = static_cast<crave::int128_t>((mag * static_cast<crave::uint128_t>(pct_i)) / 100);
+    crave::int128_t const lo_i = val_i - delta;
+    crave::int128_t const hi_i = val_i + delta;
     unsigned const w_wide =
         std::max(signedWidth(w_e, e_p.second), std::max(signedBitsNeeded(lo_i), signedBitsNeeded(hi_i)));
     result_type e_w = extendToWideSigned(e_p.first, w_e, e_p.second, w_wide);
@@ -891,7 +897,7 @@ void metaSMTVisitorImpl<SolverType>::visitTolPlusPctExpr(TolPlusPctExpr const &t
   }
 
   if (pct_c) {
-    __int128 const pct_i = constantToInt128(*pct_c);
+    crave::int128_t const pct_i = constantToInt128(*pct_c);
     if (pct_i < 0) {
       exprStack_.push(std::make_pair(evaluate(solver_, preds::False), false));
       return;
@@ -930,7 +936,7 @@ void metaSMTVisitorImpl<SolverType>::visitTolPlusPctExpr(TolPlusPctExpr const &t
       exprStack_.push(std::make_pair(res, false));
       return;
     }
-    unsigned const w_p_eff = std::max(1u, unsignedBitsNeeded(static_cast<unsigned __int128>(pct_i)));
+    unsigned const w_p_eff = std::max(1u, unsignedBitsNeeded(static_cast<crave::uint128_t>(pct_i)));
     unsigned const w_mul = std::max(w_v + w_p_eff, 7u);
     result_type mag_m = extendToWideSigned(mag, w_v, false, w_mul);
     result_type pct_m = evaluate(solver_, qf_bv::bvbin(int128ToBvBin(pct_i, w_mul)));

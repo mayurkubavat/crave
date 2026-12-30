@@ -26,6 +26,7 @@
 
 
 #include "../crave/ir/visitor/ReplaceVisitor.hpp"
+#include "../crave/utils/Int128.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -61,10 +62,10 @@ uint64_t extendBits(uint64_t bits, unsigned from_w, bool is_signed, unsigned to_
   return v & maskBits(to_w);
 }
 
-__int128 toInt128Val(ReplaceVisitor::SubscriptVal const& v) {
+crave::int128_t toInt128Val(ReplaceVisitor::SubscriptVal const& v) {
   if (v.is_bool) return v.bits ? 1 : 0;
-  if (v.is_signed) return static_cast<__int128>(signExtendBits(v.bits, v.width));
-  return static_cast<__int128>(v.bits & maskBits(v.width));
+  if (v.is_signed) return static_cast<crave::int128_t>(signExtendBits(v.bits, v.width));
+  return static_cast<crave::int128_t>(v.bits & maskBits(v.width));
 }
 
 ReplaceVisitor::SubscriptVal makeInvalidSubscript(bool has_ph = false, bool used_ph = false) {
@@ -745,8 +746,10 @@ bool evalRelational(ReplaceVisitor::SubscriptVal l_val, ReplaceVisitor::Subscrip
   } else if (!l_val.is_signed && !r_val.is_signed) {
     cmp_out = (lb < rb) ? -1 : ((lb > rb) ? 1 : 0);
   } else {
-    __int128 const li = l_val.is_signed ? static_cast<__int128>(signExtendBits(lb, w)) : static_cast<__int128>(lb);
-    __int128 const ri = r_val.is_signed ? static_cast<__int128>(signExtendBits(rb, w)) : static_cast<__int128>(rb);
+    crave::int128_t const li =
+        l_val.is_signed ? static_cast<crave::int128_t>(signExtendBits(lb, w)) : static_cast<crave::int128_t>(lb);
+    crave::int128_t const ri =
+        r_val.is_signed ? static_cast<crave::int128_t>(signExtendBits(rb, w)) : static_cast<crave::int128_t>(rb);
     cmp_out = (li < ri) ? -1 : ((li > ri) ? 1 : 0);
   }
   return true;
@@ -962,9 +965,9 @@ void ReplaceVisitor::visitDevideOpr(DevideOpr const& d) {
         okay_ = false;
         subscript_stack_.push(makeInvalidSubscript(has_ph, used_ph));
       } else if (s) {
-        __int128 const li = static_cast<__int128>(signExtendBits(lb, w));
-        __int128 const ri = static_cast<__int128>(signExtendBits(rb, w));
-        uint64_t const q = static_cast<uint64_t>(li / ri) & maskBits(w);
+        crave::int128_t const li = static_cast<crave::int128_t>(signExtendBits(lb, w));
+        crave::int128_t const ri = static_cast<crave::int128_t>(signExtendBits(rb, w));
+        uint64_t const q = crave::int128_to_u64(li / ri) & maskBits(w);
         subscript_stack_.push(SubscriptVal{q, w, s, false, true, has_ph, used_ph});
       } else {
         uint64_t const q = (lb / rb) & maskBits(w);
@@ -1007,9 +1010,9 @@ void ReplaceVisitor::visitModuloOpr(ModuloOpr const& m) {
         okay_ = false;
         subscript_stack_.push(makeInvalidSubscript(has_ph, used_ph));
       } else if (div_signed) {
-        __int128 const li = static_cast<__int128>(signExtendBits(lb, w));
-        __int128 const ri = static_cast<__int128>(signExtendBits(rb, w));
-        uint64_t const rem = static_cast<uint64_t>(li % ri) & maskBits(w);
+        crave::int128_t const li = static_cast<crave::int128_t>(signExtendBits(lb, w));
+        crave::int128_t const ri = static_cast<crave::int128_t>(signExtendBits(rb, w));
+        uint64_t const rem = crave::int128_to_u64(li % ri) & maskBits(w);
         subscript_stack_.push(SubscriptVal{rem, w, s, false, true, has_ph, used_ph});
       } else {
         uint64_t const rem = (lb % rb) & maskBits(w);
@@ -1360,9 +1363,9 @@ void ReplaceVisitor::visitRangeExpr(RangeExpr const& r) {
   bool const used_ph =
       a_val.used_target_placeholder || b_val.used_target_placeholder || c_val.used_target_placeholder;
   if (ok) {
-    __int128 const av = toInt128Val(a_val);
-    __int128 const bv = toInt128Val(b_val);
-    __int128 const cv = toInt128Val(c_val);
+    crave::int128_t const av = toInt128Val(a_val);
+    crave::int128_t const bv = toInt128Val(b_val);
+    crave::int128_t const cv = toInt128Val(c_val);
     subscript_stack_.push(SubscriptVal{(bv <= av && av <= cv) ? 1ULL : 0ULL, 1u, false, true, true, has_ph, used_ph});
   } else {
     subscript_stack_.push(makeInvalidSubscript(has_ph, used_ph));

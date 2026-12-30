@@ -36,7 +36,7 @@
 #include "API/BoolEvaluator.hpp"
 #include "support/Options.hpp"
 
-#if __cplusplus <= 199711L
+#if !defined(_WIN32) && (!defined(_MSVC_LANG) || _MSVC_LANG <= 199711L) && __cplusplus <= 199711L
 
 #include <boost/unordered_map.hpp>
 #define unordered_map boost::unordered_map

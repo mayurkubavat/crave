@@ -34,6 +34,7 @@
 #include <type_traits>
 
 #include "bitsize_traits.hpp"
+#include "../utils/Int128.hpp"
 
 namespace crave {
 
@@ -69,11 +70,11 @@ struct weighted_range {
         raw_weight_(w) {}
 
   static uint64_t saturated_total_weight(T l, T r, uint64_t w) {
-    __int128 const lv = static_cast<__int128>(distribution_value_type<T>::value(l));
-    __int128 const rv = static_cast<__int128>(distribution_value_type<T>::value(r));
+    crave::int128_t const lv = static_cast<crave::int128_t>(distribution_value_type<T>::value(l));
+    crave::int128_t const rv = static_cast<crave::int128_t>(distribution_value_type<T>::value(r));
     if (lv > rv || w == 0) return 0;
-    unsigned __int128 const card = static_cast<unsigned __int128>(rv - lv) + 1u;
-    unsigned __int128 const prod = card * static_cast<unsigned __int128>(w);
+    crave::uint128_t const card = static_cast<crave::uint128_t>(rv - lv) + 1u;
+    crave::uint128_t const prod = card * static_cast<crave::uint128_t>(w);
     return prod > std::numeric_limits<uint64_t>::max() ? std::numeric_limits<uint64_t>::max()
                                                        : static_cast<uint64_t>(prod);
   }
@@ -188,7 +189,7 @@ struct range {
   Hi hi_;
 };
 
-#if __cplusplus >= 201703L
+#if defined(__cplusplus) && (__cplusplus >= 201703L || (defined(_MSVC_LANG) && _MSVC_LANG >= 201703L))
 template <typename T>
 range(T const&, T const&) -> range<
     typename std::conditional<!boost::proto::is_expr<typename std::decay<T>::type>::value &&

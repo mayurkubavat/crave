@@ -26,6 +26,7 @@
 
 
 #include "../crave/ir/visitor/EvalVisitor.hpp"
+#include "../crave/utils/Int128.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -43,16 +44,19 @@ uint64_t evalUnsignedBits(Constant const& c) {
 
 bool isNegative(Constant const& c) { return c.sign() && !c.isBool() && (c.value() >> 63) != 0; }
 
-__int128 toInt128(Constant const& c) {
+crave::int128_t toInt128(Constant const& c) {
   if (c.isBool()) return c.value() ? 1 : 0;
   unsigned w = c.bitsize();
-  unsigned __int128 raw = static_cast<unsigned __int128>(c.value());
-  if (w > 0 && w < 64) raw &= ((static_cast<unsigned __int128>(1) << w) - 1);
+  uint64_t raw = c.value();
+  if (w > 0 && w < 64) raw &= ((uint64_t(1) << w) - 1);
   if (c.sign() && w > 0 && w <= 64) {
-    unsigned __int128 sign_bit = static_cast<unsigned __int128>(1) << (w - 1);
-    if (raw & sign_bit) raw |= (~static_cast<unsigned __int128>(0)) << w;
+    uint64_t sign_bit = uint64_t(1) << (w - 1);
+    if (raw & sign_bit) {
+      if (w < 64) raw |= (~uint64_t(0)) << w;
+      return static_cast<crave::int128_t>(static_cast<int64_t>(raw));
+    }
   }
-  return static_cast<__int128>(raw);
+  return static_cast<crave::int128_t>(raw);
 }
 
 // compares the values of the integers, also if one is signed and the other unsigned, as the solver does
@@ -628,9 +632,9 @@ void EvalVisitor::visitBitslice(const Bitslice& b) {
 void EvalVisitor::visitRangeExpr(const RangeExpr& r) {
   stack_entry a, b, c;
   evalTernExpr(r, a, b, c);
-  __int128 const x = toInt128(a.value);
-  __int128 const lo = toInt128(b.value);
-  __int128 const hi = toInt128(c.value);
+  crave::int128_t const x = toInt128(a.value);
+  crave::int128_t const lo = toInt128(b.value);
+  crave::int128_t const hi = toInt128(c.value);
   bool const res = (lo <= x) && (x <= hi);
   exprStack_.push(StackEntry{Constant(res), a.valid && b.valid && c.valid, a.guard && b.guard && c.guard});
 }
@@ -638,9 +642,9 @@ void EvalVisitor::visitRangeExpr(const RangeExpr& r) {
 void EvalVisitor::visitTolPlusMinusExpr(const TolPlusMinusExpr& t) {
   stack_entry a, b, c;
   evalTernExpr(t, a, b, c);
-  __int128 const x = toInt128(a.value);
-  __int128 const val = toInt128(b.value);
-  __int128 const tol = toInt128(c.value);
+  crave::int128_t const x = toInt128(a.value);
+  crave::int128_t const val = toInt128(b.value);
+  crave::int128_t const tol = toInt128(c.value);
   bool const res = ((val - tol) <= x) && (x <= (val + tol));
   exprStack_.push(StackEntry{Constant(res), a.valid && b.valid && c.valid, a.guard && b.guard && c.guard});
 }
@@ -648,14 +652,14 @@ void EvalVisitor::visitTolPlusMinusExpr(const TolPlusMinusExpr& t) {
 void EvalVisitor::visitTolPlusPctExpr(const TolPlusPctExpr& t) {
   stack_entry a, b, c;
   evalTernExpr(t, a, b, c);
-  __int128 const x = toInt128(a.value);
-  __int128 const val = toInt128(b.value);
-  __int128 const pct = toInt128(c.value);
+  crave::int128_t const x = toInt128(a.value);
+  crave::int128_t const val = toInt128(b.value);
+  crave::int128_t const pct = toInt128(c.value);
   bool res = false;
   if (pct >= 0) {
-    unsigned __int128 const mag =
-        val < 0 ? static_cast<unsigned __int128>(-val) : static_cast<unsigned __int128>(val);
-    __int128 const delta = static_cast<__int128>((mag * static_cast<unsigned __int128>(pct)) / 100);
+    crave::uint128_t const mag =
+        val < 0 ? static_cast<crave::uint128_t>(-val) : static_cast<crave::uint128_t>(val);
+    crave::int128_t const delta = static_cast<crave::int128_t>((mag * static_cast<crave::uint128_t>(pct)) / 100);
     res = ((val - delta) <= x) && (x <= (val + delta));
   }
   exprStack_.push(StackEntry{Constant(res), a.valid && b.valid && c.valid, a.guard && b.guard && c.guard});

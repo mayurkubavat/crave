@@ -54,6 +54,7 @@
 #include "../frontend/bitsize_traits.hpp"
 #include "../frontend/Constraint.hpp"
 #include "../frontend/AssignResultToRef.hpp"
+#include "../utils/Int128.hpp"
 #include "VariableContainer.hpp"
 #include "Node.hpp"
 #include "ReferenceExpression.hpp"
@@ -137,7 +138,7 @@ struct is_boost_range_container<
 
 template <typename T, typename Enable = void>
 struct scalar_conv_helper {
-  static __int128 to_int128(T const& v) { return static_cast<__int128>(static_cast<int>(v)); }
+  static crave::int128_t to_int128(T const& v) { return static_cast<crave::int128_t>(static_cast<int>(v)); }
   static uint64_t to_u64(T const& v) { return static_cast<uint64_t>(static_cast<int>(v)); }
   static unsigned width() { return bitsize_traits<int>::value; }
   static bool is_signed() { return crave::is_signed<int>::value; }
@@ -146,7 +147,7 @@ struct scalar_conv_helper {
 template <typename T>
 struct scalar_conv_helper<T, typename std::enable_if<std::is_enum<T>::value>::type> {
   typedef typename std::underlying_type<T>::type under_t;
-  static __int128 to_int128(T const& v) { return static_cast<__int128>(static_cast<under_t>(v)); }
+  static crave::int128_t to_int128(T const& v) { return static_cast<crave::int128_t>(static_cast<under_t>(v)); }
   static uint64_t to_u64(T const& v) { return static_cast<uint64_t>(static_cast<under_t>(v)); }
   static unsigned width() { return bitsize_traits<T>::value; }
   static bool is_signed() { return std::is_signed<under_t>::value; }
@@ -154,7 +155,7 @@ struct scalar_conv_helper<T, typename std::enable_if<std::is_enum<T>::value>::ty
 
 template <typename T>
 struct scalar_conv_helper<T, typename std::enable_if<!std::is_enum<T>::value && std::is_integral<T>::value>::type> {
-  static __int128 to_int128(T const& v) { return static_cast<__int128>(v); }
+  static crave::int128_t to_int128(T const& v) { return static_cast<crave::int128_t>(v); }
   static uint64_t to_u64(T const& v) { return static_cast<uint64_t>(v); }
   static unsigned width() { return bitsize_traits<T>::value; }
   static bool is_signed() { return crave::is_signed<T>::value; }
@@ -165,32 +166,32 @@ struct scalar_conv_helper<
     T, typename std::enable_if<!std::is_enum<T>::value && !std::is_integral<T>::value &&
                                is_distribution_scalar<T>::value>::type> {
   typedef typename distribution_value_type<T>::type val_t;
-  static __int128 to_int128(T const& v) {
+  static crave::int128_t to_int128(T const& v) {
     val_t x = distribution_value_type<T>::value(v);
-    if (crave::is_signed<T>::value) return static_cast<__int128>(static_cast<int64_t>(x));
-    return static_cast<__int128>(static_cast<uint64_t>(x));
+    if (crave::is_signed<T>::value) return static_cast<crave::int128_t>(static_cast<int64_t>(x));
+    return static_cast<crave::int128_t>(static_cast<uint64_t>(x));
   }
   static uint64_t to_u64(T const& v) { return static_cast<uint64_t>(distribution_value_type<T>::value(v)); }
   static unsigned width() { return bitsize_traits<T>::value; }
   static bool is_signed() { return crave::is_signed<T>::value; }
 };
 
-inline bool scalar_fits_width(__int128 v, unsigned width, bool sign, bool is_bool_lhs) {
+inline bool scalar_fits_width(crave::int128_t v, unsigned width, bool sign, bool is_bool_lhs) {
   if (is_bool_lhs) return v == 0 || v == 1;
   if (width == 0) return false;
   if (sign) {
     if (width >= 64) {
-      return v >= static_cast<__int128>(std::numeric_limits<int64_t>::min()) &&
-             v <= static_cast<__int128>(std::numeric_limits<int64_t>::max());
+      return v >= static_cast<crave::int128_t>(std::numeric_limits<int64_t>::min()) &&
+             v <= static_cast<crave::int128_t>(std::numeric_limits<int64_t>::max());
     }
-    __int128 const lo = -(static_cast<__int128>(1) << (width - 1));
-    __int128 const hi = (static_cast<__int128>(1) << (width - 1)) - 1;
+    crave::int128_t const lo = -(static_cast<crave::int128_t>(1) << (width - 1));
+    crave::int128_t const hi = (static_cast<crave::int128_t>(1) << (width - 1)) - 1;
     return v >= lo && v <= hi;
   } else {
     if (width >= 64) {
-      return v >= 0 && v <= static_cast<__int128>(std::numeric_limits<uint64_t>::max());
+      return v >= 0 && v <= static_cast<crave::int128_t>(std::numeric_limits<uint64_t>::max());
     }
-    __int128 const hi = (static_cast<__int128>(1) << width) - 1;
+    crave::int128_t const hi = (static_cast<crave::int128_t>(1) << width) - 1;
     return v >= 0 && v <= hi;
   }
 }
@@ -570,7 +571,7 @@ struct Context : boost::proto::callable_context<Context, boost::proto::null_cont
   static result_type new_value(Integer const& i) {
     unsigned width = detail::scalar_conv_helper<Integer>::width();
     bool sign = detail::scalar_conv_helper<Integer>::is_signed();
-    __int128 v128 = detail::scalar_conv_helper<Integer>::to_int128(i);
+    crave::int128_t v128 = detail::scalar_conv_helper<Integer>::to_int128(i);
     uint64_t u64 = detail::scalar_conv_helper<Integer>::to_u64(i);
     // With the rules of SystemVerilog, a constant has the width and the signedness of its type, like an
     // unsized integer literal, which has 32 bits (IEEE 1800-2017 5.7.1 and 11.6.1).
@@ -678,7 +679,7 @@ struct Context : boost::proto::callable_context<Context, boost::proto::null_cont
     bool const is_bool_lhs = std::is_same<Integer, bool>::value;
     std::set<Constant> constants;
     for (CollectionEntry const& entry : c) {
-      __int128 v128 = detail::scalar_conv_helper<CollectionEntry>::to_int128(entry);
+      crave::int128_t v128 = detail::scalar_conv_helper<CollectionEntry>::to_int128(entry);
       if (!detail::scalar_fits_width(v128, width, sign, is_bool_lhs)) return false;
       if (is_bool_lhs)
         constants.insert(Constant(v128 != 0));
@@ -829,7 +830,7 @@ struct Context : boost::proto::callable_context<Context, boost::proto::null_cont
     }
     unsigned lhs_w = detail::inside_node_width(*lhs_node);
     bool lhs_s = detail::inside_node_signed(*lhs_node);
-    __int128 v128 = detail::scalar_conv_helper<Scalar>::to_int128(s);
+    crave::int128_t v128 = detail::scalar_conv_helper<Scalar>::to_int128(s);
     if (detail::scalar_fits_width(v128, lhs_w, lhs_s, false)) {
       return new EqualOpr(lhs_node, val_node);
     }

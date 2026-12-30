@@ -2,6 +2,83 @@ include(ExternalProject)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
+option(metaSMT_USE_SYSTEM_Z3 "Use pre-installed Z3 instead of building Z3 4.6.0 from source" OFF)
+
+if(metaSMT_USE_SYSTEM_Z3)
+    set(_METASMT_SYSTEM_Z3_CONFIG_DIR "")
+    set(_METASMT_SYSTEM_Z3_INCLUDE_DIR "")
+    set(_METASMT_SYSTEM_Z3_LIBRARY_DIR "")
+    set(_METASMT_Z3_VERSION "4.8.0")
+
+    find_package(Z3 CONFIG QUIET CONFIGS Z3Config.cmake)
+    if(TARGET z3::libz3)
+        if(NOT TARGET z3::z3)
+            add_library(z3::z3 INTERFACE IMPORTED)
+            target_link_libraries(z3::z3 INTERFACE z3::libz3)
+        endif()
+        set(_METASMT_SYSTEM_Z3_CONFIG_DIR "${Z3_DIR}")
+        if(DEFINED Z3_VERSION_STRING AND NOT "${Z3_VERSION_STRING}" STREQUAL "")
+            set(_METASMT_Z3_VERSION "${Z3_VERSION_STRING}")
+        elseif(DEFINED Z3_VERSION AND NOT "${Z3_VERSION}" STREQUAL "")
+            set(_METASMT_Z3_VERSION "${Z3_VERSION}")
+        endif()
+        message(STATUS "Use system Z3 ${_METASMT_Z3_VERSION} via Z3Config (${Z3_DIR})")
+    else()
+        find_package(Threads REQUIRED)
+        find_path(Z3_INCLUDE_DIR NAMES z3++.h)
+        find_library(Z3_LIBRARY NAMES z3 libz3)
+        if(NOT Z3_INCLUDE_DIR OR NOT Z3_LIBRARY)
+            message(FATAL_ERROR
+                "metaSMT_USE_SYSTEM_Z3=ON but Z3 was not found. "
+                "Install Z3 development files (z3++.h and libz3) or pass -DCMAKE_PREFIX_PATH / -DZ3_DIR.")
+        endif()
+        if(NOT TARGET z3::z3)
+            add_library(z3::z3 UNKNOWN IMPORTED)
+            set_target_properties(z3::z3 PROPERTIES
+                IMPORTED_LOCATION "${Z3_LIBRARY}"
+                INTERFACE_INCLUDE_DIRECTORIES "${Z3_INCLUDE_DIR}"
+            )
+            set_property(TARGET z3::z3 APPEND PROPERTY INTERFACE_LINK_LIBRARIES Threads::Threads)
+        endif()
+        set(_METASMT_SYSTEM_Z3_INCLUDE_DIR "${Z3_INCLUDE_DIR}")
+        get_filename_component(_METASMT_SYSTEM_Z3_LIBRARY_DIR "${Z3_LIBRARY}" DIRECTORY)
+        if(EXISTS "${Z3_INCLUDE_DIR}/z3_version.h")
+            file(READ "${Z3_INCLUDE_DIR}/z3_version.h" _z3_ver_hdr)
+            string(REGEX MATCH "#define[ \t]+Z3_MAJOR_VERSION[ \t]+([0-9]+)" _m1 "${_z3_ver_hdr}")
+            set(_z3_maj "${CMAKE_MATCH_1}")
+            string(REGEX MATCH "#define[ \t]+Z3_MINOR_VERSION[ \t]+([0-9]+)" _m2 "${_z3_ver_hdr}")
+            set(_z3_min "${CMAKE_MATCH_1}")
+            string(REGEX MATCH "#define[ \t]+Z3_BUILD_NUMBER[ \t]+([0-9]+)" _m3 "${_z3_ver_hdr}")
+            set(_z3_pat "${CMAKE_MATCH_1}")
+            if(NOT "${_z3_maj}" STREQUAL "" AND NOT "${_z3_min}" STREQUAL "" AND NOT "${_z3_pat}" STREQUAL "")
+                set(_METASMT_Z3_VERSION "${_z3_maj}.${_z3_min}.${_z3_pat}")
+            endif()
+        endif()
+        message(STATUS "Use system Z3 ${_METASMT_Z3_VERSION} (${Z3_LIBRARY}, ${Z3_INCLUDE_DIR})")
+    endif()
+
+    set(z3_CMAKE_CONFIG_DIR ${CMAKE_INSTALL_LIBDIR}/cmake/z3)
+
+    write_basic_package_version_file(
+        ${CMAKE_CURRENT_BINARY_DIR}/z3-config-version.cmake
+        VERSION ${_METASMT_Z3_VERSION}
+        COMPATIBILITY AnyNewerVersion
+    )
+
+    configure_package_config_file(
+        ${CMAKE_CURRENT_LIST_DIR}/z3-system-config.cmake.in
+        ${CMAKE_CURRENT_BINARY_DIR}/z3-config.cmake
+        INSTALL_DESTINATION ${z3_CMAKE_CONFIG_DIR}
+    )
+
+    install(FILES
+        ${CMAKE_CURRENT_BINARY_DIR}/z3-config.cmake
+        ${CMAKE_CURRENT_BINARY_DIR}/z3-config-version.cmake
+        DESTINATION ${z3_CMAKE_CONFIG_DIR}
+    )
+    return()
+endif()
+
 set(install_dir ${CMAKE_INSTALL_PREFIX})
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
     set(install_dir ${CMAKE_BINARY_DIR}/solvers/z3)
