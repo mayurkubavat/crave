@@ -28,6 +28,12 @@
 #include "../crave/utils/Logging.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <iterator>
+#include <numeric>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace crave {
 
@@ -76,10 +82,85 @@ void ConstraintPartitioner::partition(VariableContainer const* vcon) {
       });
     }
   }
-  while (!constraints_.empty()) {
-    ConstraintPartition cp;
-    maximizePartition(&cp, &constraints_);
-    partitions_.push_back(cp);
+  std::vector<ConstraintPtr> cvec;
+  cvec.reserve(constraints_.size());
+  for (ConstraintPtr& c : constraints_) {
+    cvec.push_back(std::move(c));
+  }
+  constraints_.clear();
+
+  const std::size_t m = cvec.size();
+  if (m > 0) {
+    std::vector<std::size_t> parent(m);
+    std::vector<unsigned char> rank(m, 0);
+    std::iota(parent.begin(), parent.end(), static_cast<std::size_t>(0));
+
+    auto find_root = [&parent](std::size_t x) -> std::size_t {
+      std::size_t root = x;
+      while (parent[root] != root) {
+        root = parent[root];
+      }
+      while (parent[x] != root) {
+        std::size_t next = parent[x];
+        parent[x] = root;
+        x = next;
+      }
+      return root;
+    };
+
+    auto unite = [&parent, &rank, &find_root](std::size_t a, std::size_t b) {
+      std::size_t ra = find_root(a);
+      std::size_t rb = find_root(b);
+      if (ra == rb) return;
+      if (rank[ra] < rank[rb]) {
+        parent[ra] = rb;
+      } else if (rank[ra] > rank[rb]) {
+        parent[rb] = ra;
+      } else {
+        parent[rb] = ra;
+        ++rank[ra];
+      }
+    };
+
+    std::unordered_map<int, std::size_t> var_owner;
+    for (std::size_t i = 0; i < m; ++i) {
+      for (int vid : cvec[i]->support_vars_) {
+        auto res = var_owner.emplace(vid, i);
+        if (!res.second) {
+          unite(i, res.first->second);
+        }
+      }
+    }
+
+    std::vector<std::size_t> root_to_bucket(m, m);
+    std::vector<std::vector<ConstraintPtr>> buckets;
+    for (std::size_t i = 0; i < m; ++i) {
+      std::size_t r = find_root(i);
+      std::size_t b = root_to_bucket[r];
+      if (b == m) {
+        b = buckets.size();
+        root_to_bucket[r] = b;
+        buckets.emplace_back();
+      }
+      buckets[b].push_back(std::move(cvec[i]));
+    }
+
+    partitions_.reserve(partitions_.size() + buckets.size());
+    for (std::vector<ConstraintPtr>& bucket : buckets) {
+      std::stable_sort(bucket.begin(), bucket.end(),
+                       [](ConstraintPtr const& a, ConstraintPtr const& b) { return a->id() < b->id(); });
+      partitions_.emplace_back();
+      ConstraintPartition& cp = partitions_.back();
+      for (ConstraintPtr& c : bucket) {
+        cp.support_vars_.insert(c->support_vars_.begin(), c->support_vars_.end());
+        // only add hard constraints to singleVariableConstraintMap
+        if (!c->isSoft() && !c->isCover() && c->support_vars_.size() == 1) {
+          int varID = *(c->support_vars_.begin());
+          cp.singleVariableConstraintMap_[varID].push_back(c);
+        }
+        cp.constraints_.push_back(std::move(c));
+      }
+    }
   }
   LOG(INFO) << "Partition results of set(s)";
   for(unsigned id : constr_mngs_) { LOG(INFO) << " " << id; }
